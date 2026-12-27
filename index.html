@@ -400,6 +400,18 @@ $('weak').onclick=()=>begin(shuf(oneEach(weakL(),M.size)));$('saved').onclick=()
   connect()}catch(e){$('plan').textContent='단어를 불러오지 못했어요. 새로고침해 주세요.'}})();
 }
 </script>
-<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
+<script>
+{
+// 새로 올린 버전이 있으면 다시 불러온다. 문제를 푸는 중에는 기다렸다가 홈으로 나온 뒤에 한다
+const V='1228-a';let last=0,want=false;
+const idle=()=>document.getElementById('play').hidden&&!document.getElementById('dlg').open&&!document.getElementById('pa').value;
+const go=()=>{if(!want||!idle())return;try{if(sessionStorage.getItem('hskv')===want)return;sessionStorage.setItem('hskv',want)}catch{return}location.reload()};
+const look=async()=>{if(document.hidden||Date.now()-last<5000)return;last=Date.now();
+  try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=(await r.json()).v;if(v&&v!==V){want=v;go()}}catch{}};
+document.addEventListener('visibilitychange',look);addEventListener('pageshow',look);look();
+new MutationObserver(go).observe(document.getElementById('play'),{attributes:true,attributeFilter:['hidden']});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
+}
+</script>
 </body>
 </html>
