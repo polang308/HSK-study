@@ -189,7 +189,7 @@ const P={};let M={level:4,size:10,rate:1,auto:0,days:{},sess:null,ts:0};
 const LS='hsk1m.';const lget=k=>{try{return JSON.parse(localStorage.getItem(LS+k))}catch{return null}},lset=(k,v)=>{try{localStorage.setItem(LS+k,JSON.stringify(v))}catch{}};
 let db=null,uid=null,synced=false;const dirty=new Set();let timer=0,busy=false;
 const mergeP=o=>{for(const k in o||{})if(!P[k]||o[k][4]>P[k][4])P[k]=o[k]};
-function mergeM(o){if(!o)return;const days={...M.days};for(const k in o.days||{})days[k]=Math.max(days[k]||0,o.days[k]);const w={...M.w};for(const k in o.w||{})w[k]=Math.max(w[k]||0,o.w[k]);if((o.ts||0)>(M.ts||0))M={...M,...o};M.days=days;M.w=w}
+function mergeM(o){if(!o)return;const days={...M.days};for(const k in o.days||{})days[k]=Math.max(days[k]||0,o.days[k]);const w={...M.w};for(const i in o.w||{})w[i]=Math.max(w[i]||0,o.w[i]);const k={...M.k};for(const i in o.k||{})if(!k[i]||o.k[i][2]>k[i][2])k[i]=o.k[i];if((o.ts||0)>(M.ts||0))M={...M,...o};M.days=days;M.w=w;M.k=k}
 mergeP(lget('p'));mergeM(lget('m'));
 const lvOf=id=>byId.get(id)?.l||6;
 function saveP(id){lset('p',P);dirty.add('p'+lvOf(id));later()}
@@ -329,9 +329,13 @@ const memW=()=>oneEach(E.filter(e=>e.l===M.level&&did(e)),1e9);
 // 따라 쓰기: 배운 단어 중 안 써 본 것부터. 외워 쓰기: 따라 써 본 단어만, 아직 안 외워 써 본 것부터
 const pickW=()=>{const a=E.filter(e=>e.l===M.level),u=new Set(),n=M.size,o=[],ws=new Set(a.filter(did).map(e=>e.w)),put=l=>o.push(...oneEach(l,n-o.length,u));
   put(shuf(a.filter(e=>seen(e.id)&&!ws.has(e.w))));put(a.filter(e=>!seen(e.id)&&!ws.has(e.w)));put(shuf(a));return shuf(o)};
-const pickM=()=>oneEach(shuf(E.filter(e=>e.l===M.level&&did(e))).sort((a,b)=>did(a)-did(b)),M.size);
-function write(list,back,mode=0){if(!list.length)return;$('play').hidden=false;document.body.style.overflow='hidden';let k=0,total=0;
-  const word=()=>{stopW();const e=list[k],cs=[...e.w],single=list.length===1;let ci=0,cur=0,data=null;
+// M.k[뜻 번호]=[단계, 다시 나올 날, 쓴 때]. 힌트를 보면 0단계라 다음에 먼저 나오고, 힌트 없이 쓰면 1,2,4,8…일 뒤에 나온다
+const rank=e=>{const k=M.k?.[e.id];return k?k[0]===0?0:k[1]<=today()?1:9:did(e)>1?1:2};
+const dueW=()=>memW().filter(e=>rank(e)<9);
+const pickM=()=>{const a=dueW();return a.length?oneEach(shuf(a).sort((x,y)=>rank(x)-rank(y)),M.size):oneEach(shuf(memW()),M.size)};
+function gradeW(e,hint){const t=today(),k=M.k?.[e.id]||[0,t,0];if(!hint&&k[1]>t)return;const b=hint?0:Math.min(k[0]+1,7);M.k={...M.k,[e.id]:[b,hint?t:t+GAP[b],Date.now()]};saveM()}
+function write(list,back,mode=0){if(!list.length)return;$('play').hidden=false;document.body.style.overflow='hidden';let k=0,total=0;const graded=new Set();
+  const word=()=>{stopW();const e=list[k],cs=[...e.w],single=list.length===1;let ci=0,cur=0,data=null,hint=false;
     $('pb').style.width=(single?0:k/list.length*100)+'%';$('pn').textContent=single?'':k+' / '+list.length;
     $('stage').innerHTML=`${single?'<div class="seg wseg" id="wmode"></div>':`<p class="ask" style="margin:0">${mode?'외워 쓰기':'따라 쓰기'}</p>`}<div class="wt"><div class="tags"><span class="tag">HSK ${e.l}급</span><span class="tag p">${esc(e.pos)}</span></div><b>${esc(e.m)}</b><div class="py"><span>${esc(py(e))}</span>${spk(e.id,'w')}</div></div><div class="strip" id="strip" lang="zh-CN"></div><div class="board" id="board"><svg viewBox="0 0 100 100" preserveAspectRatio="none" stroke-dasharray="5 5" aria-hidden="true"><path d="M50 0V100M0 50H100M0 0L100 100M100 0L0 100" vector-effect="non-scaling-stroke"/></svg><div id="hz"></div></div><p class="sub wm" id="wmsg" role="status"></p><div class="wb"><button id="w1">획순 보기</button><button id="w2">다음 획 힌트</button><button id="w3">다시 쓰기</button></div>`;
     const px=Math.max(200,Math.min(300,innerWidth-40,innerHeight-500));$('board').style.width=$('board').style.height=px+'px';
@@ -343,14 +347,14 @@ function write(list,back,mode=0){if(!list.length)return;$('play').hidden=false;d
     const nx=on=>{const g=$('hz')?.querySelector('svg>g');if(!g?.children.length){const my=wid;if(on)setTimeout(()=>my===wid&&hz&&nx(1),30);return}let q=g.querySelector('.nx');if(!on||mode||!data.strokes[cur]){q?.remove();return}
       if(!q){q=document.createElementNS('http://www.w3.org/2000/svg','path');q.setAttribute('class','nx');q.style.fill='var(--nx)';q.style.pointerEvents='none';g.insertBefore(q,g.children[1]||null)}q.setAttribute('d',data.strokes[cur])};
     const quiz=w=>{cur=0;nx(1);$('wmsg').textContent=mode?'기억나는 대로 써 보세요. 잘 안 되면 획을 보여 줘요.':'파란 획을 따라 써 보세요.';
-      w.quiz({leniency:1.4,showHintAfterMisses:mode?3:2,onMistake:()=>{if(hz===w)$('wmsg').textContent='이 획을 한 번 더 써 보세요.'},onCorrectStroke:d=>{cur=d.strokeNum+1;if(hz===w)nx(d.strokesRemaining);if(hz===w)$('wmsg').textContent=d.strokesRemaining?`${cur}획까지 썼어요. ${d.strokesRemaining}획 남았어요.`:''},
-      onComplete:()=>{const my=wid;setTimeout(()=>{if(my!==wid||hz!==w)return;ci++;strip();if(ci<cs.length)char();else{if(did(e)<mode+1){M.w={...M.w,[e.id]:mode+1};saveM()}seg();foot(true);for(const i of['w1','w2'])$(i).disabled=true;$('wmsg').textContent='';$('body').scrollTo({top:9999,behavior:'smooth'})}},650)}})};
+      w.quiz({leniency:1.4,showHintAfterMisses:mode?3:2,onMistake:d=>{if(d.mistakesOnStroke>=3)hint=true;if(hz===w)$('wmsg').textContent='이 획을 한 번 더 써 보세요.'},onCorrectStroke:d=>{cur=d.strokeNum+1;if(hz===w)nx(d.strokesRemaining);if(hz===w)$('wmsg').textContent=d.strokesRemaining?`${cur}획까지 썼어요. ${d.strokesRemaining}획 남았어요.`:''},
+      onComplete:()=>{const my=wid;setTimeout(()=>{if(my!==wid||hz!==w)return;ci++;strip();if(ci<cs.length)char();else{if(did(e)<mode+1){M.w={...M.w,[e.id]:mode+1};saveM()}if(mode&&!graded.has(e.id)){graded.add(e.id);gradeW(e,hint)}seg();foot(true);for(const i of['w1','w2'])$(i).disabled=true;$('wmsg').textContent='';$('body').scrollTo({top:9999,behavior:'smooth'})}},650)}})};
     const char=async()=>{const my=++wid;hz=null;strip();$('hz').innerHTML='';for(const i of['w1','w2','w3'])$(i).disabled=true;$('wmsg').textContent='획순을 불러오고 있어요.';
       try{const[,d]=await Promise.all([lib(),strokes(cs[ci])]);if(my!==wid)return;if(!d)throw 0;data=d;
         const w=hz=HanziWriter.create('hz',cs[ci],{width:px-4,height:px-4,padding:px*.07,showCharacter:false,showOutline:!mode,strokeColor:color('--ink'),outlineColor:color('--ol'),drawingColor:color('--blue'),highlightColor:color('--blue'),drawingWidth:22,strokeAnimationSpeed:1.3,delayBetweenStrokes:180,charDataLoader:()=>d});
         for(const i of['w1','w2','w3'])$(i).disabled=false;quiz(w);
-        $('w1').onclick=()=>{nx(0);$('w2').disabled=true;$('wmsg').textContent='획순을 잘 보세요.';w.cancelQuiz();w.animateCharacter({onComplete:()=>setTimeout(()=>{if(hz!==w||my!==wid)return;w.hideCharacter({duration:200});$('w2').disabled=false;quiz(w)},700)})};
-        $('w2').onclick=()=>w.highlightStroke(cur);
+        $('w1').onclick=()=>{hint=true;nx(0);$('w2').disabled=true;$('wmsg').textContent='획순을 잘 보세요.';w.cancelQuiz();w.animateCharacter({onComplete:()=>setTimeout(()=>{if(hz!==w||my!==wid)return;w.hideCharacter({duration:200});$('w2').disabled=false;quiz(w)},700)})};
+        $('w2').onclick=()=>{hint=true;w.highlightStroke(cur)};
         $('w3').onclick=()=>ci>=cs.length?word():char();
       }catch(e){if(my!==wid)return;$('wmsg').textContent='획순을 불러오지 못했어요. 인터넷을 확인하고 다시 쓰기를 눌러 주세요.';$('w3').disabled=false;$('w3').onclick=char}};
     foot(false);$('body').scrollTop=0;char()};
@@ -403,7 +407,7 @@ async function startNew(){let l=build();
 let tab='home',wlv=0,wf='all',lim=60;
 const press=(el,arr,cur,f)=>{el.innerHTML=arr.map(([v,t])=>`<button data-v="${v}" aria-pressed="${String(v)===String(cur)}">${t}</button>`).join('');el.onclick=e=>{const b=e.target.closest('button');if(b)f(b.dataset.v)}};
 const weakL=()=>E.filter(e=>P[e.id]&&P[e.id][3]>0&&P[e.id][0]<3).sort((a,b)=>P[b.id][3]-P[a.id][3]),savedL=()=>E.filter(e=>P[e.id]?.[5]);
-function counts(){$('weakn').textContent=weakL().length;$('savedn').textContent=savedL().length;{const n=memW().length;$('wsub').textContent=n?`${M.level}급에서 따라 써 본 단어가 ${n}개 있어요. 외워 쓰기에는 이 단어들만 나와요.`:'먼저 따라 쓰기로 써 보세요. 끝까지 써 본 단어만 외워 쓰기에 나와요.';$('wmem').disabled=!n}$('weak').disabled=!weakL().length;$('saved').disabled=!savedL().length}
+function counts(){$('weakn').textContent=weakL().length;$('savedn').textContent=savedL().length;{const n=memW().length;$('wsub').hidden=!!n;$('wsub').textContent='먼저 따라 쓰기로 써 보세요. 끝까지 써 본 단어만 외워 쓰기에 나와요.';$('wmem').disabled=!n}$('weak').disabled=!weakL().length;$('saved').disabled=!savedL().length}
 function info(){const l=M.level,all=words.filter(w=>w[0]===l).length,mis=lack(l).length,es=E.filter(e=>e.l===l),dn=es.filter(e=>seen(e.id)).length;
   $('jt').textContent=`${l}급에서 배운 뜻 ${dn}가지`;$('jb').style.width=(es.length?dn/es.length*100:0)+'%';$('js').textContent=`단어 ${all}개, 뜻 ${es.length}가지가 들어 있어요.`;
   $('ps').textContent=mis?`${l}급 단어 ${all}개 중 ${all-mis}개에 뜻과 예문이 있어요. 나머지는 Claude가 10개씩 만들어 저장해요. Claude 사용량이 조금 들어요.`:`${l}급 단어 ${all}개가 모두 준비됐어요.`;
@@ -439,7 +443,7 @@ function rec(){const t=today(),d=[6,5,4,3,2,1,0].map(i=>t-i),mx=Math.max(10,...d
 $('cp').onclick=async()=>{const t='HSK1M:'+JSON.stringify({p:P,m:M});try{await navigator.clipboard.writeText(t);$('cm').textContent='복사했어요. 옮길 곳을 열어 붙여 넣으세요.'}catch{$('pa').value=t;$('pa').select();$('cm').textContent='자동으로 복사하지 못했어요. 위 칸의 글을 전부 복사해 주세요.'}};
 $('im').onclick=()=>{try{const t=$('pa').value.trim();if(!t.startsWith('HSK1M:'))throw 0;const o=JSON.parse(t.slice(6)),n={};
   for(const id in o.p){const a=o.p[id];if(byId.has(id)&&Array.isArray(a)&&a.length===6&&a.every(Number.isFinite))n[id]=a}
-  const before=Object.keys(P).filter(seen).length;mergeP(n);const m=o.m||{},days={};for(const k in m.days||{})if(+k&&Number.isFinite(m.days[k]))days[k]=m.days[k];const w={};for(const k in m.w||{})if(byId.has(k)&&(m.w[k]===1||m.w[k]===2))w[k]=m.w[k];mergeM({days,w});
+  const before=Object.keys(P).filter(seen).length;mergeP(n);const m=o.m||{},days={};for(const k in m.days||{})if(+k&&Number.isFinite(m.days[k]))days[k]=m.days[k];const w={};for(const k in m.w||{})if(byId.has(k)&&(m.w[k]===1||m.w[k]===2))w[k]=m.w[k];const kk={};for(const i in m.k||{}){const a=m.k[i];if(byId.has(i)&&Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))kk[i]=a}mergeM({days,w,k:kk});
   for(const id in n)dirty.add('p'+lvOf(id));lset('p',P);saveM();rec();$('pa').value='';$('cm').textContent=`기록을 합쳤어요. 배운 뜻이 ${before}가지에서 ${Object.keys(P).filter(seen).length}가지가 됐어요.`}catch{$('cm').textContent='기록을 읽지 못했어요. 복사한 글을 처음부터 끝까지 붙여 넣어 주세요.'}};
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;scrollTo(0,0);draw()}};
 $('start').onclick=()=>S()?show():startNew();$('quit').onclick=()=>{M.sess=null;saveM();draw()};$('close').onclick=hide;$('prep').onclick=()=>prep();
@@ -454,7 +458,7 @@ $('weak').onclick=()=>begin(shuf(oneEach(weakL(),M.size)));$('saved').onclick=()
 <script>
 {
 // 새로 올린 버전이 있으면 다시 불러온다. 문제를 푸는 중에는 기다렸다가 홈으로 나온 뒤에 한다
-const V='1228-b';let last=0,want=false;
+const V='1228-c';let last=0,want=false;
 const idle=()=>document.getElementById('play').hidden&&!document.getElementById('dlg').open&&!document.getElementById('pa').value;
 const go=()=>{if(!want||!idle())return;try{if(sessionStorage.getItem('hskv')===want)return;sessionStorage.setItem('hskv',want)}catch{return}location.reload()};
 const look=async()=>{if(document.hidden||Date.now()-last<5000)return;last=Date.now();
