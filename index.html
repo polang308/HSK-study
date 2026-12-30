@@ -109,6 +109,7 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;st
 <main id="rec" class="w" hidden>
   <h2 style="font-size:22px;line-height:30px">기록</h2>
   <section><h2 style="margin-top:14px">최근 7일 동안 푼 뜻</h2><div class="days" id="days"></div></section>
+  <section class="sec"><h2>최근 7일 동안 쓴 한자</h2><div class="days" id="wdays"></div></section>
   <section class="sec"><h2>급수별로 배운 뜻</h2><div id="lvbs"></div></section>
   <section class="sec"><h2>설정</h2><div id="sets"></div><p class="sub" id="sync"></p></section>
   <section class="sec"><h2>기록 옮기기</h2><p class="sub" style="margin-top:0">다른 곳에서 쓰던 기록을 이어서 쓸 수 있어요. 한쪽에서 복사하고, 다른 쪽에 붙여 넣으세요. 이미 있는 기록은 지워지지 않고 합쳐져요.</p>
@@ -189,7 +190,8 @@ const P={};let M={level:4,size:10,rate:1,auto:0,days:{},sess:null,ts:0};
 const LS='hsk1m.';const lget=k=>{try{return JSON.parse(localStorage.getItem(LS+k))}catch{return null}},lset=(k,v)=>{try{localStorage.setItem(LS+k,JSON.stringify(v))}catch{}};
 let db=null,uid=null,synced=false;const dirty=new Set();let timer=0,busy=false;
 const mergeP=o=>{for(const k in o||{})if(!P[k]||o[k][4]>P[k][4])P[k]=o[k]};
-function mergeM(o){if(!o)return;const days={...M.days};for(const k in o.days||{})days[k]=Math.max(days[k]||0,o.days[k]);const w={...M.w};for(const i in o.w||{})w[i]=Math.max(w[i]||0,o.w[i]);const k={...M.k};for(const i in o.k||{})if(!k[i]||o.k[i][2]>k[i][2])k[i]=o.k[i];if((o.ts||0)>(M.ts||0))M={...M,...o};M.days=days;M.w=w;M.k=k}
+function uni(a,b){return[...new Set((a||'')+(b||''))].join('')}
+function mergeM(o){if(!o)return;const days={...M.days};for(const k in o.days||{})days[k]=Math.max(days[k]||0,o.days[k]);const w={...M.w};for(const i in o.w||{})w[i]=Math.max(w[i]||0,o.w[i]);const k={...M.k};for(const i in o.k||{})if(!k[i]||o.k[i][2]>k[i][2])k[i]=o.k[i];const wd={...M.wd};for(const i in o.wd||{})wd[i]=uni(wd[i],o.wd[i]);if((o.ts||0)>(M.ts||0))M={...M,...o};M.wd=wd;M.days=days;M.w=w;M.k=k}
 mergeP(lget('p'));mergeM(lget('m'));
 const lvOf=id=>byId.get(id)?.l||6;
 function saveP(id){lset('p',P);dirty.add('p'+lvOf(id));later()}
@@ -324,6 +326,8 @@ const lib=()=>window.HanziWriter?Promise.resolve():libP||(libP=new Promise((ok,n
 const strokes=c=>{const k=c.codePointAt(0)%4;return(shard[k]||(shard[k]=fetch('strokes-'+k+'.json').then(r=>{if(!r.ok)throw 0;return r.json()}).catch(e=>{delete shard[k];throw e}))).then(o=>o[c])};
 const color=v=>{const s=document.createElement('span');s.style.color=`var(${v})`;document.body.append(s);const c=getComputedStyle(s).color;s.remove();return c};
 // M.w[뜻 번호]: 1 따라 써 봄, 2 외워 써 봄
+// M.wd[날짜]=그날 쓴 글자들. 따라 쓰기와 외워 쓰기를 합치고 같은 글자는 하나만 둔다
+function wroteCh(c){const t=today(),s=M.wd?.[t]||'';if(!s.includes(c)){M.wd={...M.wd,[t]:s+c};saveM()}}
 const did=e=>M.w?.[e.id]||0;
 const memW=()=>oneEach(E.filter(e=>e.l===M.level&&did(e)),1e9);
 // 따라 쓰기: 배운 단어 중 안 써 본 것부터. 외워 쓰기: 따라 써 본 단어만, 아직 안 외워 써 본 것부터
@@ -348,7 +352,7 @@ function write(list,back,mode=0){if(!list.length)return;$('play').hidden=false;d
       if(!q){q=document.createElementNS('http://www.w3.org/2000/svg','path');q.setAttribute('class','nx');q.style.fill='var(--nx)';q.style.pointerEvents='none';g.insertBefore(q,g.children[1]||null)}q.setAttribute('d',data.strokes[cur])};
     const quiz=w=>{cur=0;nx(1);$('wmsg').textContent=mode?'기억나는 대로 써 보세요. 잘 안 되면 획을 보여 줘요.':'파란 획을 따라 써 보세요.';
       w.quiz({leniency:1.4,showHintAfterMisses:mode?3:2,onMistake:d=>{if(d.mistakesOnStroke>=3)hint=true;if(hz===w)$('wmsg').textContent='이 획을 한 번 더 써 보세요.'},onCorrectStroke:d=>{cur=d.strokeNum+1;if(hz===w)nx(d.strokesRemaining);if(hz===w)$('wmsg').textContent=d.strokesRemaining?`${cur}획까지 썼어요. ${d.strokesRemaining}획 남았어요.`:''},
-      onComplete:()=>{const my=wid;setTimeout(()=>{if(my!==wid||hz!==w)return;ci++;strip();if(ci<cs.length)char();else{if(did(e)<mode+1){M.w={...M.w,[e.id]:mode+1};saveM()}if(mode&&!graded.has(e.id)){graded.add(e.id);gradeW(e,hint)}seg();foot(true);for(const i of['w1','w2'])$(i).disabled=true;$('wmsg').textContent='';$('body').scrollTo({top:9999,behavior:'smooth'})}},650)}})};
+      onComplete:()=>{wroteCh(cs[ci]);const my=wid;setTimeout(()=>{if(my!==wid||hz!==w)return;ci++;strip();if(ci<cs.length)char();else{if(did(e)<mode+1){M.w={...M.w,[e.id]:mode+1};saveM()}if(mode&&!graded.has(e.id)){graded.add(e.id);gradeW(e,hint)}seg();foot(true);for(const i of['w1','w2'])$(i).disabled=true;$('wmsg').textContent='';$('body').scrollTo({top:9999,behavior:'smooth'})}},650)}})};
     const char=async()=>{const my=++wid;hz=null;strip();$('hz').innerHTML='';for(const i of['w1','w2','w3'])$(i).disabled=true;$('wmsg').textContent='획순을 불러오고 있어요.';
       try{const[,d]=await Promise.all([lib(),strokes(cs[ci])]);if(my!==wid)return;if(!d)throw 0;data=d;
         const w=hz=HanziWriter.create('hz',cs[ci],{width:px-4,height:px-4,padding:px*.07,showCharacter:false,showOutline:!mode,strokeColor:color('--ink'),outlineColor:color('--ol'),drawingColor:color('--blue'),highlightColor:color('--blue'),drawingWidth:22,strokeAnimationSpeed:1.3,delayBetweenStrokes:180,charDataLoader:()=>d});
@@ -435,15 +439,17 @@ function list(){press($('wl'),[[0,'전체'],...LV.map(l=>[l,l+'급'])],wlv,v=>{w
 $('list').onclick=ev=>{const b=ev.target.closest('[data-open]');if(!b)return;const e=byId.get(b.dataset.open);$('dl').innerHTML=card(e)+'<button class="line" id="dw" style="margin-top:20px">쓰기 연습</button><button class="big" id="dx" style="margin-top:10px">닫기</button>';$('dw').onclick=()=>{$('dlg').close();write([e],hide)};$('dx').onclick=()=>$('dlg').close();$('dlg').showModal();$('dlg').scrollTop=0};
 $('dlg').onclick=e=>{if(e.target===$('dlg'))$('dlg').close()};$('dlg').onclose=()=>{if(tab==='words')list()};
 $('more').onclick=()=>{lim+=60;list()};$('q').oninput=()=>{lim=60;list()};
-function rec(){const t=today(),d=[6,5,4,3,2,1,0].map(i=>t-i),mx=Math.max(10,...d.map(x=>M.days[x]||0));
-  $('days').innerHTML=d.map(x=>`<div><b>${M.days[x]||0}</b><i style="height:${Math.max(2,(M.days[x]||0)/mx*76)}px"></i>${x===t?'오늘':'일월화수목금토'[(x+4)%7]}</div>`).join('');
+// 최근 7일 막대. f(날짜)는 그날의 수
+const week=(el,f)=>{const t=today(),d=[6,5,4,3,2,1,0].map(i=>t-i),n=d.map(f),mx=Math.max(10,...n);
+  $(el).innerHTML=d.map((x,i)=>`<div><b>${n[i]}</b><i style="height:${Math.max(2,n[i]/mx*76)}px"></i>${x===t?'오늘':'일월화수목금토'[(x+4)%7]}</div>`).join('')};
+function rec(){week('days',x=>M.days[x]||0);week('wdays',x=>[...M.wd?.[x]||''].length);
   $('lvbs').innerHTML=LV.map(l=>{const a=E.filter(e=>e.l===l),n=a.filter(e=>seen(e.id)).length;return`<div class="lvb"><b>${l}급</b><div class="bar"><i style="width:${a.length?n/a.length*100:0}%"></i></div><span>${n} / ${a.length}</span></div>`}).join('');
   $('sets').innerHTML='<div class="set"><span>한 번에 풀 뜻</span><div class="seg" id="s1"></div></div><div class="set"><span>카드에서 자동으로 읽기</span><div class="seg" id="s2"></div></div>';
   press($('s1'),[[5,'5개'],[10,'10개'],[20,'20개']],M.size,v=>{M.size=+v;saveM();rec()});press($('s2'),[[0,'끄기'],[1,'켜기']],M.auto,v=>{M.auto=+v;saveM();rec()})}
 $('cp').onclick=async()=>{const t='HSK1M:'+JSON.stringify({p:P,m:M});try{await navigator.clipboard.writeText(t);$('cm').textContent='복사했어요. 옮길 곳을 열어 붙여 넣으세요.'}catch{$('pa').value=t;$('pa').select();$('cm').textContent='자동으로 복사하지 못했어요. 위 칸의 글을 전부 복사해 주세요.'}};
 $('im').onclick=()=>{try{const t=$('pa').value.trim();if(!t.startsWith('HSK1M:'))throw 0;const o=JSON.parse(t.slice(6)),n={};
   for(const id in o.p){const a=o.p[id];if(byId.has(id)&&Array.isArray(a)&&a.length===6&&a.every(Number.isFinite))n[id]=a}
-  const before=Object.keys(P).filter(seen).length;mergeP(n);const m=o.m||{},days={};for(const k in m.days||{})if(+k&&Number.isFinite(m.days[k]))days[k]=m.days[k];const w={};for(const k in m.w||{})if(byId.has(k)&&(m.w[k]===1||m.w[k]===2))w[k]=m.w[k];const kk={};for(const i in m.k||{}){const a=m.k[i];if(byId.has(i)&&Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))kk[i]=a}mergeM({days,w,k:kk});
+  const before=Object.keys(P).filter(seen).length;mergeP(n);const m=o.m||{},days={};for(const k in m.days||{})if(+k&&Number.isFinite(m.days[k]))days[k]=m.days[k];const w={};for(const k in m.w||{})if(byId.has(k)&&(m.w[k]===1||m.w[k]===2))w[k]=m.w[k];const kk={};for(const i in m.k||{}){const a=m.k[i];if(byId.has(i)&&Array.isArray(a)&&a.length===3&&a.every(Number.isFinite))kk[i]=a}const wd={};for(const i in m.wd||{})if(+i&&typeof m.wd[i]==='string')wd[i]=(m.wd[i].match(/\p{Script=Han}/gu)||[]).join('');mergeM({days,w,k:kk,wd});
   for(const id in n)dirty.add('p'+lvOf(id));lset('p',P);saveM();rec();$('pa').value='';$('cm').textContent=`기록을 합쳤어요. 배운 뜻이 ${before}가지에서 ${Object.keys(P).filter(seen).length}가지가 됐어요.`}catch{$('cm').textContent='기록을 읽지 못했어요. 복사한 글을 처음부터 끝까지 붙여 넣어 주세요.'}};
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.dataset.t;scrollTo(0,0);draw()}};
 $('start').onclick=()=>S()?show():startNew();$('quit').onclick=()=>{M.sess=null;saveM();draw()};$('close').onclick=hide;$('prep').onclick=()=>prep();
@@ -458,7 +464,7 @@ $('weak').onclick=()=>begin(shuf(oneEach(weakL(),M.size)));$('saved').onclick=()
 <script>
 {
 // 새로 올린 버전이 있으면 다시 불러온다. 문제를 푸는 중에는 기다렸다가 홈으로 나온 뒤에 한다
-const V='1228-c';let last=0,want=false;
+const V='1230-a';let last=0,want=false;
 const idle=()=>document.getElementById('play').hidden&&!document.getElementById('dlg').open&&!document.getElementById('pa').value;
 const go=()=>{if(!want||!idle())return;try{if(sessionStorage.getItem('hskv')===want)return;sessionStorage.setItem('hskv',want)}catch{return}location.reload()};
 const look=async()=>{if(document.hidden||Date.now()-last<5000)return;last=Date.now();
